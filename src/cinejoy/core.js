@@ -77,7 +77,10 @@ function listServers() {
             var allowed = names.filter(function (n) { return n === 'Light' || n === 'Nebula'; });
             return allowed.length ? allowed : FALLBACK_SERVERS;
         })
-        .catch(function () { return FALLBACK_SERVERS; });
+        .catch(function (err) {
+    console.error('[Cinejoy] Server ' + server + ': ' + err.message);
+    return [];
+});
 }
 
 function query(info, tmdbId, mediaType, season, episode, server) {
