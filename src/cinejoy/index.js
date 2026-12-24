@@ -95,10 +95,12 @@ function expandPerResolution(streams) {
                     };
                 }).filter(Boolean);
             })
-            .catch(function () {
-                return [];
-            });
-    });
+            .catch(function (err) {
+    console.error(
+        '[Cinejoy] Playlist ' + s.server + ': ' + err.message
+    );
+    return [];
+});
 
     return Promise.all(promises).then(function (arrays) {
         const result = [];
