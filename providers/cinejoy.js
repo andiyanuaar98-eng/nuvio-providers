@@ -1,6 +1,6 @@
 /**
  * cinejoy - Built from src/cinejoy/
- * Generated: 2026-12-24T23:29:13.163Z
+ * Generated: 2026-12-24T23:31:07.923Z
  */
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __commonJS = (cb, mod) => function __require() {
@@ -472,24 +472,24 @@ function expandPerResolution(streams) {
     };
     return fetch(s.url, { headers }).then(function(r) {
       if (!r.ok)
-        throw new Error("Gagal mengambil playlist");
+        throw new Error("Playlist gagal");
       return r.text();
     }).then(function(m3u8) {
-      if (m3u8.indexOf("#EXTM3U") === -1)
+      if (!m3u8.includes("#EXTM3U"))
         return [];
       const lines = m3u8.split(/\r?\n/);
       const variants = [];
       for (let i = 0; i < lines.length; i++) {
-        if (lines[i].indexOf("#EXT-X-STREAM-INF:") !== 0) {
+        if (!lines[i].startsWith("#EXT-X-STREAM-INF:")) {
           continue;
         }
         const info = lines[i];
         const resMatch = info.match(/RESOLUTION=(\d+x\d+)/);
-        const bwMatch = info.match(/(?:AVERAGE-)?BANDWIDTH=(\d+)/);
+        const bwMatch = info.match(/BANDWIDTH=(\d+)/);
         let variantUrl = "";
         for (let j = i + 1; j < lines.length; j++) {
           const line = lines[j].trim();
-          if (!line || line.indexOf("#") === 0)
+          if (!line || line.startsWith("#"))
             continue;
           variantUrl = line;
           break;
@@ -506,11 +506,14 @@ function expandPerResolution(streams) {
         });
       }
       return variants.map(function(v) {
-        const height = parseInt(v.resolution.split("x")[1], 10);
+        const height = parseInt(
+          v.resolution.split("x")[1],
+          10
+        );
         if (!height)
           return null;
         const quality = height + "p";
-        const mbps = v.bandwidth ? Math.round(v.bandwidth / 1e6) : 0;
+        const mbps = v.bandwidth ? (v.bandwidth / 1e6).toFixed(1) : null;
         const name = "Cinejoy " + s.server;
         const title = name + " " + quality + (mbps ? " (" + mbps + " Mbps)" : "");
         return {
@@ -529,12 +532,12 @@ function expandPerResolution(streams) {
     });
   });
   return Promise.all(promises).then(function(arrays) {
-    let result = [];
+    const result = [];
     arrays.forEach(function(items) {
-      result = result.concat(items);
+      result.push(...items);
     });
     result.sort(function(a, b) {
-      return (parseInt(b.quality, 10) || 0) - (parseInt(a.quality, 10) || 0);
+      return parseInt(b.quality, 10) - parseInt(a.quality, 10);
     });
     return result;
   });
@@ -543,18 +546,16 @@ function getStreams(tmdbId, mediaType, season, episode) {
   return Promise.resolve(
     scrape(tmdbId, mediaType, season, episode)
   ).then(function(streams) {
-    const filtered = (Array.isArray(streams) ? streams : []).filter(
-      function(s) {
-        const server = String(s.server || "").toLowerCase();
-        return server === "light" || server === "nebula";
-      }
-    );
+    const filtered = (Array.isArray(streams) ? streams : []).filter(function(s) {
+      const server = String(s.server || "").toLowerCase();
+      return server === "light" || server === "nebula";
+    });
     return expandPerResolution(filtered);
   }).then(function(expanded) {
     return validateStreams(expanded);
   }).then(function(validated) {
     validated.sort(function(a, b) {
-      return (parseInt(b.quality, 10) || 0) - (parseInt(a.quality, 10) || 0);
+      return parseInt(b.quality, 10) - parseInt(a.quality, 10);
     });
     return validated;
   });
