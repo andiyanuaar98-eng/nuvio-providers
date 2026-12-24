@@ -1,6 +1,6 @@
 /**
  * cinejoy - Built from src/cinejoy/
- * Generated: 2026-12-24T22:24:44.983Z
+ * Generated: 2026-12-24T22:56:40.129Z
  */
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __commonJS = (cb, mod) => function __require() {
@@ -191,7 +191,7 @@ var require_validate = __commonJS({
         });
       });
     }
-    function resolveUrl(ref, base) {
+    function resolveUrl2(ref, base) {
       if (/^https?:\/\//i.test(ref))
         return ref;
       var m = base.match(/^(https?:\/\/[^\/?#]+)([^?#]*)/i);
@@ -264,7 +264,7 @@ var require_validate = __commonJS({
         var mediaUrl = stream.url;
         var mediaPromise = Promise.resolve(text);
         if (best) {
-          mediaUrl = resolveUrl(best, stream.url);
+          mediaUrl = resolveUrl2(best, stream.url);
           mediaPromise = fetch(mediaUrl, { headers }).then(function(r) {
             if (!r.ok)
               throw new Error("variant HTTP " + r.status);
@@ -288,7 +288,7 @@ var require_validate = __commonJS({
           var opts = { headers: segHeaders };
           if (controller)
             opts.signal = controller.signal;
-          return fetch(resolveUrl(seg, mediaUrl), opts).then(function(r) {
+          return fetch(resolveUrl2(seg, mediaUrl), opts).then(function(r) {
             if (!(r.status === 200 || r.status === 206))
               throw new Error("segment HTTP " + r.status);
             var len = parseInt(r.headers.get("content-length") || "0", 10);
@@ -411,7 +411,7 @@ var require_validate = __commonJS({
         return streams;
       });
     }
-    function dropWrongYear2(streams, tmdbId, mediaType) {
+    function dropWrongYear(streams, tmdbId, mediaType) {
       if (mediaType !== "movie" || !Array.isArray(streams) || streams.length === 0)
         return Promise.resolve(streams);
       return fetch("https://api.themoviedb.org/3/movie/" + tmdbId + "?api_key=439c478a771f35c05022f9feabcca01c").then(function(r) {
@@ -429,7 +429,7 @@ var require_validate = __commonJS({
       });
     }
     var INDIAN_LANG = /(^|[^a-z])(hindi|hin|tamil|tam|telugu|tel|malayalam|mal|kannada|kan|bengali|punjabi|marathi|bollywood|desi)([^a-z]|$)/i;
-    function dropIndianLanguages2(streams) {
+    function dropIndianLanguages(streams) {
       if (!Array.isArray(streams))
         return streams;
       return streams.filter(function(st) {
@@ -446,83 +446,117 @@ var require_validate = __commonJS({
         }).join(" "));
       });
     }
-    module2.exports = { validateStreams: validateStreams2, dropWrongYear: dropWrongYear2, dropIndianLanguages: dropIndianLanguages2 };
+    module2.exports = { validateStreams: validateStreams2, dropWrongYear, dropIndianLanguages };
   }
 });
 
 // src/cinejoy/index.js
 var { getStreams: scrape } = require_core();
-var { validateStreams, dropWrongYear, dropIndianLanguages } = require_validate();
+var { validateStreams } = require_validate();
+function resolveUrl(ref, base) {
+  try {
+    return new URL(ref, base).toString();
+  } catch (e) {
+    return null;
+  }
+}
 function expandPerResolution(streams) {
-  var promises = streams.map(function(s) {
-    var hdrs = s.headers || {};
-    if ((s.name || "").toLowerCase().indexOf("light") !== -1) {
-      hdrs["Origin"] = "https://cinejoy.pk";
+  const promises = streams.map(function(s) {
+    const server = String(s.server || "").toLowerCase();
+    if (server !== "light" && server !== "nebula") {
+      return Promise.resolve([]);
     }
-    return fetch(s.url, { headers: hdrs }).then(function(r) {
+    const headers = {
+      Origin: "https://cinejoy.pk",
+      Referer: "https://cinejoy.pk/"
+    };
+    return fetch(s.url, { headers }).then(function(r) {
+      if (!r.ok)
+        throw new Error("Gagal mengambil playlist");
       return r.text();
     }).then(function(m3u8) {
       if (m3u8.indexOf("#EXTM3U") === -1)
-        return [s];
-      var lines = m3u8.split("\n");
-      var variants = [];
-      for (var j = 0; j < lines.length; j++) {
-        if (lines[j].indexOf("#EXT-X-STREAM-INF") === 0) {
-          var resMatch = lines[j].match(/RESOLUTION=(\d+x\d+)/);
-          var bwMatch = lines[j].match(/BANDWIDTH=(\d+)/);
-          var nextUrl = (lines[j + 1] || "").trim();
-          if (nextUrl && nextUrl.indexOf("#") !== 0) {
-            variants.push({
-              resolution: resMatch ? resMatch[1] : "unknown",
-              bandwidth: bwMatch ? parseInt(bwMatch[1], 10) : 0,
-              url: nextUrl
-            });
-          }
+        return [];
+      const lines = m3u8.split(/\r?\n/);
+      const variants = [];
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].indexOf("#EXT-X-STREAM-INF:") !== 0) {
+          continue;
         }
+        const info = lines[i];
+        const resMatch = info.match(/RESOLUTION=(\d+x\d+)/);
+        const bwMatch = info.match(/(?:AVERAGE-)?BANDWIDTH=(\d+)/);
+        let variantUrl = "";
+        for (let j = i + 1; j < lines.length; j++) {
+          const line = lines[j].trim();
+          if (!line || line.indexOf("#") === 0)
+            continue;
+          variantUrl = line;
+          break;
+        }
+        if (!resMatch || !variantUrl)
+          continue;
+        const absoluteUrl = resolveUrl(variantUrl, s.url);
+        if (!absoluteUrl)
+          continue;
+        variants.push({
+          resolution: resMatch[1],
+          bandwidth: bwMatch ? parseInt(bwMatch[1], 10) : 0,
+          url: absoluteUrl
+        });
       }
-      if (variants.length === 0)
-        return [s];
       return variants.map(function(v) {
-        var q = v.resolution.split("x")[1] + "p";
-        var mbps = v.bandwidth ? Math.round(v.bandwidth / 1e6) : 0;
+        const height = parseInt(v.resolution.split("x")[1], 10);
+        if (!height)
+          return null;
+        const quality = height + "p";
+        const mbps = v.bandwidth ? Math.round(v.bandwidth / 1e6) : 0;
+        const name = "Cinejoy " + s.server;
+        const title = name + " " + quality + (mbps ? " (" + mbps + " Mbps)" : "");
         return {
-          name: s.name,
-          title: s.title + " " + q + (mbps ? " (" + mbps + " Mbps)" : ""),
+          name,
+          title,
           url: v.url,
-          quality: q,
+          quality,
           type: "hls",
-          headers: hdrs,
-          subtitles: s.subtitles,
-          provider: s.provider
+          headers,
+          subtitles: s.subtitles || [],
+          provider: "cinejoy"
         };
-      });
+      }).filter(Boolean);
     }).catch(function() {
-      return [s];
+      return [];
     });
   });
   return Promise.all(promises).then(function(arrays) {
-    var out = [];
-    for (var k = 0; k < arrays.length; k++)
-      out = out.concat(arrays[k]);
-    out.sort(function(a, b) {
-      var qa = parseInt(a.quality, 10) || 0;
-      var qb = parseInt(b.quality, 10) || 0;
-      return qb - qa;
+    let result = [];
+    arrays.forEach(function(items) {
+      result = result.concat(items);
     });
-    return out;
+    result.sort(function(a, b) {
+      return (parseInt(b.quality, 10) || 0) - (parseInt(a.quality, 10) || 0);
+    });
+    return result;
   });
 }
 function getStreams(tmdbId, mediaType, season, episode) {
-  return Promise.resolve(scrape(tmdbId, mediaType, season, episode)).then(function(streams) {
-    var filtered = streams.filter(function(s) {
-      var n = (s.name || "").toLowerCase();
-      return n.indexOf("light") !== -1 || n.indexOf("nebula") !== -1;
+  return Promise.resolve(
+    scrape(tmdbId, mediaType, season, episode)
+  ).then(function(streams) {
+    const filtered = (Array.isArray(streams) ? streams : []).filter(
+      function(s) {
+        const server = String(s.server || "").toLowerCase();
+        return server === "light" || server === "nebula";
+      }
+    );
+    return expandPerResolution(filtered);
+  }).then(function(expanded) {
+    return validateStreams(expanded);
+  }).then(function(validated) {
+    validated.sort(function(a, b) {
+      return (parseInt(b.quality, 10) || 0) - (parseInt(a.quality, 10) || 0);
     });
-    return dropWrongYear(dropIndianLanguages(filtered), tmdbId, mediaType);
-  }).then(function(streams) {
-    return expandPerResolution(streams).then(function(expanded) {
-      return validateStreams(expanded);
-    });
+    return validated;
   });
 }
 module.exports = { getStreams };
