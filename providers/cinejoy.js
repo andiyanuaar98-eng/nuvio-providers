@@ -1,6 +1,6 @@
 /**
  * cinejoy - Built from src/cinejoy/
- * Generated: 2026-12-24T23:31:07.923Z
+ * Generated: 2026-12-24T23:39:24.295Z
  */
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __commonJS = (cb, mod) => function __require() {
@@ -150,6 +150,7 @@ var require_core = __commonJS({
             list.forEach(function(s) {
               out.push({
                 name: "Cinejoy " + s.server,
+                server: s.server,
                 title: label,
                 url: s.url,
                 type: "hls",
