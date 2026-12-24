@@ -14,7 +14,7 @@ const TMDB = 'https://api.themoviedb.org/3';
 const TMDB_KEY = '439c478a771f35c05022f9feabcca01c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36';
 const TIMEOUT_MS = 15000;
-const FALLBACK_SERVERS = ['Nebula', 'Lisbon', 'Solara'];
+const FALLBACK_SERVERS = ['Nebula', 'Light'];
 
 const SITE_HEADERS = { 'Accept': '*/*', 'Origin': 'https://cinejoy.pk', 'Referer': 'https://cinejoy.pk/', 'User-Agent': UA };
 
@@ -72,7 +72,11 @@ function tmdbInfo(tmdbId, mediaType) {
 
 function listServers() {
     return json(API + '/servers', { headers: SITE_HEADERS }, 'servers')
-        .then(function (j) { return (j.servers || []).map(function (s) { return s.name; }).filter(Boolean); })
+        .then(function (j) {
+            var names = (j.servers || []).map(function (s) { return s.name; }).filter(Boolean);
+            var allowed = names.filter(function (n) { return n === 'Light' || n === 'Nebula'; });
+            return allowed.length ? allowed : FALLBACK_SERVERS;
+        })
         .catch(function () { return FALLBACK_SERVERS; });
 }
 
@@ -133,7 +137,6 @@ function getStreams(tmdbId, mediaType, season, episode) {
                         name: 'Cinejoy ' + s.server,
                         title: label,
                         url: s.url,
-                        quality: 'Auto',
                         type: 'hls',
                         headers: SITE_HEADERS,
                         subtitles: s.subtitles,
