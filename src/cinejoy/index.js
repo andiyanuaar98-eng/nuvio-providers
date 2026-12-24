@@ -1,77 +1,138 @@
 const { getStreams: scrape } = require('./core.js');
-const { validateStreams, dropWrongYear, dropIndianLanguages } = require('../_shared/validate.js');
+const { validateStreams } = require('../_shared/validate.js');
 
-// Pecah master HLS menjadi baris per-resolusi
+function resolveUrl(ref, base) {
+    try {
+        return new URL(ref, base).toString();
+    } catch (e) {
+        return null;
+    }
+}
+
 function expandPerResolution(streams) {
-    var promises = streams.map(function (s) {
-        var hdrs = s.headers || {};
-        // Light wajib Origin: https://cinejoy.pk
-        if ((s.name || '').toLowerCase().indexOf('light') !== -1) {
-            hdrs['Origin'] = 'https://cinejoy.pk';
+    const promises = streams.map(function (s) {
+        const server = String(s.server || '').toLowerCase();
+
+        if (server !== 'light' && server !== 'nebula') {
+            return Promise.resolve([]);
         }
-        return fetch(s.url, { headers: hdrs })
-            .then(function (r) { return r.text(); })
-            .then(function (m3u8) {
-                if (m3u8.indexOf('#EXTM3U') === -1) return [s];
-                var lines = m3u8.split('\n');
-                var variants = [];
-                for (var j = 0; j < lines.length; j++) {
-                    if (lines[j].indexOf('#EXT-X-STREAM-INF') === 0) {
-                        var resMatch = lines[j].match(/RESOLUTION=(\d+x\d+)/);
-                        var bwMatch = lines[j].match(/BANDWIDTH=(\d+)/);
-                        var nextUrl = (lines[j + 1] || '').trim();
-                        if (nextUrl && nextUrl.indexOf('#') !== 0) {
-                            variants.push({
-                                resolution: resMatch ? resMatch[1] : 'unknown',
-                                bandwidth: bwMatch ? parseInt(bwMatch[1], 10) : 0,
-                                url: nextUrl
-                            });
-                        }
-                    }
-                }
-                if (variants.length === 0) return [s];
-                return variants.map(function (v) {
-                    var q = v.resolution.split('x')[1] + 'p';
-                    var mbps = v.bandwidth ? Math.round(v.bandwidth / 1000000) : 0;
-                    return {
-                        name: s.name,
-                        title: s.title + ' ' + q + (mbps ? ' (' + mbps + ' Mbps)' : ''),
-                        url: v.url,
-                        quality: q,
-                        type: 'hls',
-                        headers: hdrs,
-                        subtitles: s.subtitles,
-                        provider: s.provider
-                    };
-                });
+
+        const headers = {
+            Origin: 'https://cinejoy.pk',
+            Referer: 'https://cinejoy.pk/'
+        };
+
+        return fetch(s.url, { headers: headers })
+            .then(function (r) {
+                if (!r.ok) throw new Error('Gagal mengambil playlist');
+                return r.text();
             })
-            .catch(function () { return [s]; });
+            .then(function (m3u8) {
+                if (m3u8.indexOf('#EXTM3U') === -1) return [];
+
+                const lines = m3u8.split(/\r?\n/);
+                const variants = [];
+
+                for (let i = 0; i < lines.length; i++) {
+                    if (lines[i].indexOf('#EXT-X-STREAM-INF:') !== 0) {
+                        continue;
+                    }
+
+                    const info = lines[i];
+                    const resMatch = info.match(/RESOLUTION=(\d+x\d+)/);
+                    const bwMatch = info.match(/(?:AVERAGE-)?BANDWIDTH=(\d+)/);
+
+                    let variantUrl = '';
+
+                    for (let j = i + 1; j < lines.length; j++) {
+                        const line = lines[j].trim();
+
+                        if (!line || line.indexOf('#') === 0) continue;
+
+                        variantUrl = line;
+                        break;
+                    }
+
+                    if (!resMatch || !variantUrl) continue;
+
+                    const absoluteUrl = resolveUrl(variantUrl, s.url);
+                    if (!absoluteUrl) continue;
+
+                    variants.push({
+                        resolution: resMatch[1],
+                        bandwidth: bwMatch ? parseInt(bwMatch[1], 10) : 0,
+                        url: absoluteUrl
+                    });
+                }
+
+                return variants.map(function (v) {
+                    const height = parseInt(v.resolution.split('x')[1], 10);
+                    if (!height) return null;
+
+                    const quality = height + 'p';
+                    const mbps = v.bandwidth
+                        ? Math.round(v.bandwidth / 1000000)
+                        : 0;
+
+                    const name = 'Cinejoy ' + s.server;
+                    const title = name + ' ' + quality +
+                        (mbps ? ' (' + mbps + ' Mbps)' : '');
+
+                    return {
+                        name: name,
+                        title: title,
+                        url: v.url,
+                        quality: quality,
+                        type: 'hls',
+                        headers: headers,
+                        subtitles: s.subtitles || [],
+                        provider: 'cinejoy'
+                    };
+                }).filter(Boolean);
+            })
+            .catch(function () {
+                // Jangan kembalikan master playlist sebagai Auto.
+                return [];
+            });
     });
+
     return Promise.all(promises).then(function (arrays) {
-        var out = [];
-        for (var k = 0; k < arrays.length; k++) out = out.concat(arrays[k]);
-        out.sort(function (a, b) {
-            var qa = parseInt(a.quality, 10) || 0;
-            var qb = parseInt(b.quality, 10) || 0;
-            return qb - qa;
+        let result = [];
+
+        arrays.forEach(function (items) {
+            result = result.concat(items);
         });
-        return out;
+
+        result.sort(function (a, b) {
+            return (parseInt(b.quality, 10) || 0) -
+                   (parseInt(a.quality, 10) || 0);
+        });
+
+        return result;
     });
 }
 
 function getStreams(tmdbId, mediaType, season, episode) {
-    return Promise.resolve(scrape(tmdbId, mediaType, season, episode)).then(function (streams) {
-        // Filter hanya Light dan Nebula
-        var filtered = streams.filter(function (s) {
-            var n = (s.name || '').toLowerCase();
-            return n.indexOf('light') !== -1 || n.indexOf('nebula') !== -1;
+    return Promise.resolve(
+        scrape(tmdbId, mediaType, season, episode)
+    ).then(function (streams) {
+        const filtered = (Array.isArray(streams) ? streams : []).filter(
+            function (s) {
+                const server = String(s.server || '').toLowerCase();
+                return server === 'light' || server === 'nebula';
+            }
+        );
+
+        return expandPerResolution(filtered);
+    }).then(function (expanded) {
+        return validateStreams(expanded);
+    }).then(function (validated) {
+        validated.sort(function (a, b) {
+            return (parseInt(b.quality, 10) || 0) -
+                   (parseInt(a.quality, 10) || 0);
         });
-        return dropWrongYear(dropIndianLanguages(filtered), tmdbId, mediaType);
-    }).then(function (streams) {
-        // Pecah master jadi per-resolusi, lalu validasi
-        return expandPerResolution(streams).then(function (expanded) {
-            return validateStreams(expanded);
-        });
+
+        return validated;
     });
 }
 
