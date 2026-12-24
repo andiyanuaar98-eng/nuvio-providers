@@ -135,6 +135,7 @@ function getStreams(tmdbId, mediaType, season, episode) {
                 list.forEach(function (s) {
                     out.push({
                         name: 'Cinejoy ' + s.server,
+                        server: s.server,
                         title: label,
                         url: s.url,
                         type: 'hls',
