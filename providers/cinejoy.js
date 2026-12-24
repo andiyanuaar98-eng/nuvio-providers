@@ -1,6 +1,6 @@
 /**
  * cinejoy - Built from src/cinejoy/
- * Generated: 2026-12-24T23:39:24.295Z
+ * Generated: 2026-12-24T23:45:35.589Z
  */
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __commonJS = (cb, mod) => function __require() {
@@ -86,25 +86,26 @@ var require_core = __commonJS({
           return n === "Light" || n === "Nebula";
         });
         return allowed.length ? allowed : FALLBACK_SERVERS;
-      }).catch(function() {
-        return FALLBACK_SERVERS;
+      }).catch(function(err) {
+        console.error("[Cinejoy] Server " + server + ": " + err.message);
+        return [];
       });
     }
-    function query(info, tmdbId, mediaType, season, episode, server) {
+    function query(info, tmdbId, mediaType, season, episode, server2) {
       var parts = [
         "title=" + encodeURIComponent(info.title),
         "type=" + (mediaType === "tv" ? "series" : "movie"),
         "year=" + info.year,
         "imdb=" + info.imdb,
         "tmdb=" + tmdbId,
-        "server=" + encodeURIComponent(server)
+        "server=" + encodeURIComponent(server2)
       ];
       if (mediaType === "tv")
         parts.push("season=" + season, "episode=" + episode);
       return API + "/?" + parts.join("&");
     }
-    function fetchServer(info, tmdbId, mediaType, season, episode, server) {
-      var lookup = query(info, tmdbId, mediaType, season, episode, server);
+    function fetchServer(info, tmdbId, mediaType, season, episode, server2) {
+      var lookup = query(info, tmdbId, mediaType, season, episode, server2);
       return json(ENC_DEC + "/enc-cinejoy?url=" + encodeURIComponent(lookup), { headers: { "User-Agent": UA } }, "enc-cinejoy").then(function(enc) {
         if (!enc || !enc.result || !enc.result.data)
           throw new Error("enc-cinejoy returned no data");
@@ -129,7 +130,7 @@ var require_core = __commonJS({
           }).map(function(c) {
             return { url: c.url, language: "en", name: "English", headers: SITE_HEADERS };
           });
-          return { server, url: s.playlist, subtitles: subs };
+          return { server: server2, url: s.playlist, subtitles: subs };
         });
       }).catch(function() {
         return [];
@@ -463,8 +464,8 @@ function resolveUrl(ref, base) {
 }
 function expandPerResolution(streams) {
   const promises = streams.map(function(s) {
-    const server = String(s.server || "").toLowerCase();
-    if (server !== "light" && server !== "nebula") {
+    const server2 = String(s.server || "").toLowerCase();
+    if (server2 !== "light" && server2 !== "nebula") {
       return Promise.resolve([]);
     }
     const headers = {
@@ -548,8 +549,8 @@ function getStreams(tmdbId, mediaType, season, episode) {
     scrape(tmdbId, mediaType, season, episode)
   ).then(function(streams) {
     const filtered = (Array.isArray(streams) ? streams : []).filter(function(s) {
-      const server = String(s.server || "").toLowerCase();
-      return server === "light" || server === "nebula";
+      const server2 = String(s.server || "").toLowerCase();
+      return server2 === "light" || server2 === "nebula";
     });
     return expandPerResolution(filtered);
   }).then(function(expanded) {
